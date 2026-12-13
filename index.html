@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FAKE ARTIST（エセ美術家）| パーティお絵かき推理ゲーム</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS for Serverless P2P Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --gallery-bg: #faf7f2;
+      --frame-wood: #1e293b;
+      --accent-coral: #f43f5e;
+      --accent-amber: #f59e0b;
+      --accent-indigo: #4f46e5;
+    }
+
+    html, body {
+      height: 100%;
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+      background-color: var(--gallery-bg);
+      color: #1e293b;
+      font-family: 'Noto Sans JP', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    @supports (height: 100dvh) {
+      html, body {
+        height: 100dvh;
+        min-height: 100dvh;
+      }
+    }
+
+    body {
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(244, 63, 94, 0.08) 0%, transparent 40%),
+        radial-gradient(circle at 88% 85%, rgba(79, 70, 229, 0.08) 0%, transparent 40%),
+        radial-gradient(#cbd5e1 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 22px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow-x: hidden;
+    }
+
+    /* スマホでお絵かき・投票・確認中は1画面にピタッと収める */
+    @media (max-width: 767px) and (min-height: 540px) {
+      body.lock-viewport {
+        overflow: hidden;
+      }
+    }
+
+    .font-logo {
+      font-family: 'Fredoka', sans-serif;
+    }
+
+    /* アートギャラリー風カード */
+    .gallery-card {
+      background: rgba(255, 255, 255, 0.96);
+      border: 1.5px solid rgba(30, 41, 59, 0.1);
+      box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.1);
+    }
+
+    /* キャンバス額縁フレーム */
+    .canvas-easel {
+      background: #ffffff;
+      border: 4px solid #1e293b;
+      box-shadow:
+        0 14px 28px -6px rgba(15, 23, 42, 0.22),
+        inset 0 0 0 2px #f1f5f9;
+      position: relative;
+      overflow: hidden;
+      touch-action: none; /* 指での描画時にブラウザスクロールを完全無効化 */
+    }
+
+    /* 自分の手番時の発光枠 */
+    .canvas-my-turn {
+      border-color: #f43f5e !important;
+      box-shadow:
+        0 0 0 4px rgba(244, 63, 94, 0.22),
+        0 14px 28px -6px rgba(244, 63, 94, 0.25) !important;
+    }
+
+    /* アニメーション */
+    @keyframes popScale {
+      0% { transform: scale(0.92); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .pop-anim {
+      animation: popScale 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes toastSlide {
+      0% { transform: translateY(14px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .toast-anim {
+      animation: toastSlide 0.22s ease-out forwards;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.3); border-radius: 9999px; }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== ヘッダー ==================== -->
+  <header class="w-full bg-slate-900 text-white shadow-md sticky top-0 z-30 shrink-0">
+    <div class="max-w-2xl mx-auto px-3.5 py-2.5 flex items-center justify-between">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="app.confirmExitToHome()">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-rose-500 via-amber-400 to-indigo-500 p-0.5 shadow">
+          <div class="w-full h-full bg-slate-900 rounded-[10px] flex items-center justify-center text-base sm:text-lg">
+            🎨
+          </div>
+        </div>
+        <div>
+          <h1 class="font-logo text-lg sm:text-xl font-bold tracking-wide leading-none text-white">
+            FAKE ARTIST
+          </h1>
+          <p class="text-[10px] text-slate-300 tracking-wider mt-0.5">エセ美術家・一筆お絵かき推理</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button type="button" onclick="app.openRulesModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-xs font-bold text-slate-100 flex items-center gap-1 transition cursor-pointer">
+          <span>📖</span>
+          <span>ルール</span>
+        </button>
+        <button type="button" id="soundBtn" onclick="app.toggleSound()" class="p-1.5 sm:p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-sm leading-none transition cursor-pointer" title="効果音 ON/OFF">
+          <span id="soundIcon">🔊</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== メインコンテンツ ==================== -->
+  <main class="flex-1 min-h-0 w-full max-w-2xl mx-auto px-3.5 py-2.5 sm:py-4 flex flex-col justify-center">
+
+    <!-- ==================== 1. ホーム（モード選択）画面 ==================== -->
+    <section id="homeScreen" class="space-y-4 my-auto overflow-y-auto py-1">
+      <div class="gallery-card rounded-3xl p-5 sm:p-6 text-center space-y-2.5">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-xs font-black">
+          <span>🖌️ 3〜8人対応・1人1画ずつ描く心理戦</span>
+        </div>
+        <h2 class="text-xl sm:text-3xl font-black text-slate-900 tracking-tight">
+          お題を知らない<span class="text-rose-600">エセ美術家</span>を見破れ！
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+          全員で1枚の絵を<span class="font-bold text-slate-900">「1人1ストローク（1筆）」</span>ずつ交代で描きます。ただし1人だけ<span class="font-bold text-rose-600">お題を知らない偽物</span>が混ざっています！
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <!-- 通信プレイカード -->
+        <div class="gallery-card rounded-3xl p-5 flex flex-col justify-between space-y-3.5 border-t-4 border-t-rose-500">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">📱</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700">各自のスマホでリアルタイム同期</span>
+            </div>
+            <h3 class="text-lg font-black text-slate-900">みんなで通信プレイ</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              招待URLをLINEや通話で共有！各自のスマホにお題が秘密配信され、全員のキャンバスにリアルタイムで線が同期されます。
+            </p>
+          </div>
+
+          <div class="space-y-2 pt-1">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-500 mb-1">ニックネーム</label>
+              <input id="myNicknameInput" type="text" maxlength="10" placeholder="例：けんた"
+                class="w-full px-3.5 py-2 rounded-2xl bg-slate-100 border border-slate-300 text-sm font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500" />
+            </div>
+
+            <button type="button" onclick="app.createOnlineRoom()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-500 hover:brightness-110 active:scale-[0.98] text-white font-black text-sm shadow-md transition cursor-pointer">
+              🏠 部屋を作成する（ホスト）
+            </button>
+
+            <div class="flex gap-2 pt-0.5">
+              <input id="joinRoomInput" type="text" maxlength="12" placeholder="ルームID (5桁)"
+                class="flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-slate-100 border border-slate-300 text-sm font-mono uppercase font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <button type="button" onclick="app.joinOnlineRoom()" class="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-black text-sm shadow transition shrink-0 cursor-pointer">
+                参加
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- パス＆プレイカード -->
+        <div class="gallery-card rounded-3xl p-5 flex flex-col justify-between space-y-3.5 border-t-4 border-t-amber-500">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🍻</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">通信不要・スマホ1台でOK</span>
+            </div>
+            <h3 class="text-lg font-black text-slate-900">スマホ1台で回しプレイ</h3>
+            <p class="text-xs text-slate-500 leading-relaxed">
+              1台のスマホを順番に回して遊びます。ワンクッション画面でお題を秘密確認し、1筆ずつ指で描き繋ぎます！
+            </p>
+          </div>
+
+          <div class="pt-2">
+            <button type="button" onclick="app.setupPassAndPlay()" class="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-black text-sm shadow-md transition cursor-pointer">
+              👥 1台でゲーム設定へ進む
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. ロビー・設定画面 ==================== -->
+    <section id="lobbyScreen" class="hidden space-y-3.5 my-auto overflow-y-auto py-1">
+      <!-- オンライン招待カード -->
+      <div id="onlineInviteCard" class="hidden gallery-card rounded-3xl p-4 border-2 border-rose-400/50 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="inline-flex items-center gap-1.5 text-xs font-black text-rose-600">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            <span id="lobbyConnStatus">ルーム待機中</span>
+          </span>
+          <span class="text-xs font-mono text-slate-500">ID: <b id="lobbyRoomIdText" class="text-slate-900 text-base">-----</b></span>
+        </div>
+
+        <div id="hostInviteControls" class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="app.copyRoomId()" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 text-xs font-bold text-slate-800 transition cursor-pointer">
+            📋 IDをコピー
+          </button>
+          <button type="button" onclick="app.copyShareUrl()" class="py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-xs font-black text-white shadow-sm transition cursor-pointer">
+            🔗 招待URLを共有
+          </button>
+        </div>
+      </div>
+
+      <!-- 参加プレイヤー＆ペンカラー一覧 -->
+      <div class="gallery-card rounded-3xl p-4 sm:p-5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="font-black text-sm sm:text-base text-slate-900 flex items-center gap-2">
+            <span>🎨 参加アーティスト</span>
+            <span id="playerCountBadge" class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-mono">4人</span>
+          </h3>
+
+          <div id="passPlayerCountControls" class="hidden flex items-center gap-1.5">
+            <button type="button" onclick="app.changePassPlayerCount(-1)" class="w-8 h-8 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-black text-base active:scale-90 transition cursor-pointer">−</button>
+            <span id="passCountLabel" class="text-sm font-black w-8 text-center">4人</span>
+            <button type="button" onclick="app.changePassPlayerCount(1)" class="w-8 h-8 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-900 font-black text-base active:scale-90 transition cursor-pointer">＋</button>
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-500">
+          3〜8人で遊べます。各プレイヤーに固有のペンカラーが自動で割り当てられます。
+        </p>
+
+        <div id="playerListContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <!-- JSでプレイヤー＆ペン色を生成 -->
+        </div>
+      </div>
+
+      <!-- お題・周回数設定 -->
+      <div id="gameSettingsPanel" class="gallery-card rounded-3xl p-4 sm:p-5 space-y-3">
+        <h3 class="font-black text-sm sm:text-base text-slate-900">⚙️ キャンバス・お題設定</h3>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">お題カテゴリ</label>
+            <select id="categorySelect" onchange="app.onSettingChanged()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 border border-slate-300 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">🎲 すべてランダム (160語+)</option>
+              <option value="animal">🦁 動物</option>
+              <option value="food">🍔 食べ物</option>
+              <option value="sports">⚽ スポーツ</option>
+              <option value="vehicle">新幹線・乗り物</option>
+              <option value="item">📱 日用品・家電</option>
+              <option value="place">🗼 場所・建物</option>
+              <option value="nature">🌋 生き物・自然</option>
+              <option value="fantasy">🎃 ファンタジー・行事</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">描く周回数（1人あたりの筆数）</label>
+            <select id="roundsSelect" onchange="app.onSettingChanged()" class="w-full px-3 py-2.5 rounded-2xl bg-slate-100 border border-slate-300 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="1">🖌️ 1周（超スピード勝負）</option>
+              <option value="2" selected>🖌️ 2周（公式標準ルール）</option>
+              <option value="3">🖌️ 3周（じっくり大作）</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">✨ カスタムお題（任意：入力するとカテゴリ固定でお題指定）</label>
+          <div class="flex gap-2">
+            <input id="customCategoryInput" type="text" maxlength="12" placeholder="カテゴリ (例: 芸能人)"
+              class="w-1/3 px-3 py-2 rounded-2xl bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <input id="customTopicInput" type="text" maxlength="20" placeholder="お題 (例: ドラえもん)"
+              class="flex-1 min-w-0 px-3 py-2 rounded-2xl bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+      </div>
+
+      <!-- ゲスト待機表示 -->
+      <div id="guestWaitingBanner" class="hidden gallery-card rounded-2xl p-4 text-center border border-indigo-300 bg-indigo-50/90">
+        <p class="text-xs sm:text-sm font-black text-indigo-800 animate-pulse">
+          ホストが設定を選んでお題を配るのを待っています...
+        </p>
+      </div>
+
+      <!-- ボタン行 -->
+      <div class="flex gap-2.5 pt-0.5">
+        <button type="button" onclick="app.leaveLobby()" class="px-4 py-3 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-sm transition cursor-pointer">
+          戻る
+        </button>
+        <button type="button" id="startGameBtn" onclick="app.startGame()" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-rose-600 via-pink-600 to-indigo-600 hover:brightness-110 active:scale-[0.98] text-white font-black text-sm sm:text-base shadow-lg transition cursor-pointer">
+          🎭 お題を配ってスタート！
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 3. お題確認フェーズ ==================== -->
+    <section id="topicCheckScreen" class="hidden flex-1 min-h-0 flex flex-col justify-center space-y-4 text-center">
+      <div class="space-y-1">
+        <span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-black">PHASE 1 : お題の秘密確認</span>
+        <h2 id="checkPhaseTitle" class="text-xl sm:text-2xl font-black text-slate-900 mt-1">
+          あなたのカードを確認してください
+        </h2>
+        <p class="text-xs text-slate-500">
+          カテゴリは全員共通！お題が表示されない人が「エセ美術家」です
+        </p>
+      </div>
+
+      <!-- めくる前のカバー -->
+      <div id="topicCoverCard" class="gallery-card rounded-3xl p-7 sm:p-9 space-y-5 border-2 border-dashed border-slate-300">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-slate-100 flex items-center justify-center text-4xl shadow-inner">
+          🙈
+        </div>
+        <div class="space-y-1">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100">
+            <span id="coverColorDot" class="w-3.5 h-3.5 rounded-full inline-block border border-black/20"></span>
+            <span id="coverPlayerName" class="text-base sm:text-lg font-black text-slate-900">プレイヤー 1</span>
+          </div>
+          <p class="text-xs text-slate-500">本人がスマホを持ったら下のボタンを押してください</p>
+        </div>
+        <button type="button" onclick="app.revealTopicCard()" class="w-full py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-black text-base shadow-lg transition cursor-pointer">
+          👁️ タップしてお題を見る
+        </button>
+      </div>
+
+      <!-- めくった後のカード -->
+      <div id="topicRevealedCard" class="hidden pop-anim gallery-card rounded-3xl p-6 sm:p-8 space-y-4 border-2">
+        <div class="flex items-center justify-center gap-2">
+          <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-black">
+            カテゴリ：<span id="revealedCategoryText" class="text-indigo-600">動物</span>
+          </span>
+        </div>
+
+        <div id="revealedRoleBox" class="rounded-2xl p-5 space-y-1.5">
+          <span id="revealedRoleLabel" class="text-xs font-black tracking-widest uppercase block">ARTIST</span>
+          <div id="revealedTopicText" class="text-2xl sm:text-3xl font-black tracking-wide">
+            ライオン
+          </div>
+        </div>
+
+        <p id="revealedMissionText" class="text-xs sm:text-sm text-slate-600 bg-slate-50 rounded-2xl p-3.5 text-left leading-relaxed border border-slate-200">
+          説明テキスト
+        </p>
+
+        <button type="button" id="confirmTopicBtn" onclick="app.confirmTopicChecked()" class="w-full py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-black text-base shadow-lg transition cursor-pointer">
+          ✅ 覚えた！（準備完了）
+        </button>
+      </div>
+
+      <!-- オンライン時：全員の確認状況 -->
+      <div id="onlineReadyBox" class="hidden gallery-card rounded-2xl p-3.5 space-y-2">
+        <p class="text-xs font-bold text-slate-500">全員の準備状況</p>
+        <div id="onlineReadyChips" class="flex flex-wrap justify-center gap-1.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. お絵かきフェーズ（1画面完結） ==================== -->
+    <section id="drawPhaseScreen" class="hidden flex-1 min-h-0 flex flex-col justify-between gap-2">
+
+      <!-- 上部：手番インジケーター ＆ 自分の秘密メモ確認ボタン -->
+      <div class="gallery-card rounded-2xl px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="activeTurnColorDot" class="w-5 h-5 rounded-full border-2 border-white shadow shrink-0"></span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span id="roundProgressBadge" class="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-black shrink-0">1/2周目</span>
+              <h3 id="activeDrawerTitle" class="text-xs sm:text-sm font-black text-slate-900 truncate">
+                〇〇さんの番です
+              </h3>
+            </div>
+            <p id="activeDrawerSub" class="text-[11px] text-slate-500 truncate">
+              キャンバスに「1ストローク（1筆）」だけ描いてください
+            </p>
+          </div>
+        </div>
+
+        <!-- お題チラ見ボタン（通信プレイ時のみ自分のカード再確認用） -->
+        <button type="button" id="peekMyTopicBtn" onclick="app.toggleDrawTopicPeek()" class="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-950 text-[11px] font-black shrink-0 transition cursor-pointer">
+          🏷️ お題確認
+        </button>
+      </div>
+
+      <!-- お題チラ見バー（押した時だけ開閉） -->
+      <div id="drawTopicPeekBar" class="hidden bg-slate-900 text-white rounded-xl px-3 py-1.5 text-xs flex items-center justify-between shrink-0">
+        <span>カテゴリ: <b id="peekBarCategory" class="text-amber-300">-</b></span>
+        <span>お題: <b id="peekBarTopic" class="text-rose-400">-</b></span>
+      </div>
+
+      <!-- 中央：メインお絵かきキャンバス（アスペクト比維持＆画面高に自動フィット） -->
+      <div class="flex-1 min-h-0 flex items-center justify-center py-0.5">
+        <div id="canvasWrapper" class="h-full max-h-full aspect-square max-w-full flex items-center justify-center">
+          <div id="easelFrame" class="canvas-easel w-full h-full rounded-2xl sm:rounded-3xl">
+            <canvas id="artCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+            <!-- 閲覧専用オーバーレイラベル（他人の手番中） -->
+            <div id="spectatorBadge" class="hidden absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-slate-900/80 text-white text-[11px] font-bold backdrop-blur-sm pointer-events-none">
+              👀 観戦中（描かれるのを待っています）
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下部：アーティスト色分けバッジ一覧 ＋ 操作ボタン -->
+      <div class="gallery-card rounded-2xl p-2.5 space-y-2 shrink-0">
+        <!-- 誰がどの色か一覧 -->
+        <div id="artistColorChips" class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <!-- JSで生成 -->
+        </div>
+
+        <!-- 描画コントロールバー（自分の手番中のみ有効） -->
+        <div id="drawControlsRow" class="flex items-center justify-between gap-2">
+          <!-- ペンの太さ選択 -->
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <button type="button" onclick="app.setBrushWidth(4)" id="brushBtn4" class="w-7 h-7 rounded-lg flex items-center justify-center bg-white shadow-sm cursor-pointer" title="細め">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-800"></span>
+            </button>
+            <button type="button" onclick="app.setBrushWidth(8)" id="brushBtn8" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" title="標準">
+              <span class="w-3 h-3 rounded-full bg-slate-800"></span>
+            </button>
+            <button type="button" onclick="app.setBrushWidth(14)" id="brushBtn14" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" title="太め">
+              <span class="w-4 h-4 rounded-full bg-slate-800"></span>
+            </button>
+          </div>
+
+          <!-- 描き直し（手番確定前のみ） -->
+          <button type="button" id="undoStrokeBtn" onclick="app.undoDraftStroke()" disabled class="px-3 py-2 rounded-xl bg-slate-200 disabled:opacity-40 hover:bg-slate-300 active:scale-95 text-slate-800 text-xs font-black transition cursor-pointer">
+            ↩ 描き直す
+          </button>
+
+          <!-- 1ストローク確定ボタン -->
+          <button type="button" id="commitStrokeBtn" onclick="app.commitDraftStroke()" disabled class="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-rose-600 to-indigo-600 disabled:opacity-40 hover:brightness-110 active:scale-95 text-white text-xs sm:text-sm font-black shadow transition cursor-pointer">
+            ✅ これで決定（次の人へ）
+          </button>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ==================== 5. 投票フェーズ ==================== -->
+    <section id="votePhaseScreen" class="hidden flex-1 min-h-0 flex flex-col justify-between gap-2.5">
+      <div class="gallery-card rounded-2xl p-3 text-center space-y-1 shrink-0 border-t-4 border-t-rose-500">
+        <span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-black">PHASE 3 : 告発投票タイム</span>
+        <h2 id="voteScreenTitle" class="text-base sm:text-xl font-black text-slate-900">
+          エセ美術家は誰だ！？
+        </h2>
+        <p class="text-[11px] text-slate-500">
+          カテゴリ「<b id="voteCategoryLabel" class="text-indigo-600">-</b>」の絵を見て、一番怪しい人に投票！
+        </p>
+      </div>
+
+      <!-- 完成した絵のミニプレビュー -->
+      <div class="flex-1 min-h-0 flex items-center justify-center">
+        <div class="h-full max-h-[240px] sm:max-h-[300px] aspect-square rounded-2xl border-4 border-slate-800 bg-white shadow-md overflow-hidden">
+          <canvas id="votePreviewCanvas" class="w-full h-full block"></canvas>
+        </div>
+      </div>
+
+      <!-- パス＆プレイ用：投票者切り替えカバー -->
+      <div id="passVoteCover" class="hidden gallery-card rounded-3xl p-5 text-center space-y-3 border-2 border-dashed border-slate-300 shrink-0">
+        <p class="text-sm font-black text-slate-900">
+          次は <span id="passVoterName" class="text-rose-600 text-lg">プレイヤー 1</span> の投票です
+        </p>
+        <button type="button" onclick="app.openPassVoteButtons()" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow transition cursor-pointer">
+          🗳️ 投票画面を開く
+        </button>
+      </div>
+
+      <!-- 投票対象リスト -->
+      <div id="voteOptionsPanel" class="gallery-card rounded-2xl p-3 space-y-2 shrink-0 max-h-[42%] overflow-y-auto">
+        <div id="voteCandidatesGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <!-- JSで生成 -->
+        </div>
+      </div>
+
+      <!-- オンライン投票状況 -->
+      <div id="onlineVoteStatusBar" class="hidden gallery-card rounded-xl px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 shrink-0"></div>
+    </section>
+
+    <!-- ==================== 6. 決着 ＆ 最後の悪あがき（逆転チャンス）画面 ==================== -->
+    <section id="resultPhaseScreen" class="hidden space-y-3.5 my-auto overflow-y-auto py-1 text-center">
+
+      <!-- 【パターンA】最多票がエセ美術家だった時の「最後の悪あがき」画面 -->
+      <div id="lastChanceCard" class="hidden pop-anim gallery-card rounded-3xl p-6 space-y-4 border-4 border-amber-400 bg-gradient-to-b from-amber-50 to-white">
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-black animate-bounce">
+          <span>⚡ 逆転ラストチャンス発動！</span>
+        </div>
+
+        <div class="space-y-1">
+          <h2 class="text-xl sm:text-2xl font-black text-slate-900">
+            エセ美術家「<span id="caughtFakeName" class="text-rose-600">-</span>」を追い詰めた！
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            しかし、エセ美術家がみんなの絵から<b>「正解のお題」</b>を当てれば<span class="text-rose-600 font-black">エセ美術家の大逆転勝利</span>になります！
+          </p>
+        </div>
+
+        <div class="bg-slate-900 text-white rounded-2xl p-3.5">
+          <span class="text-[11px] text-slate-400 block">ヒント：今回のカテゴリ</span>
+          <span id="lastChanceCategory" class="text-lg font-black text-amber-300">動物</span>
+        </div>
+
+        <!-- エセ美術家本人（またはパス＆プレイ）の回答フォーム -->
+        <div id="fakeGuessInputBox" class="space-y-2.5 pt-1">
+          <label class="block text-xs font-black text-slate-700">エセ美術家の答えを入力してください：</label>
+          <input id="fakeGuessInput" type="text" maxlength="20" placeholder="お題は何だと思う？"
+            class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-amber-400 text-center text-base font-black text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500" />
+          <button type="button" onclick="app.submitFakeArtistGuess()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 to-amber-500 hover:brightness-110 active:scale-95 text-white font-black text-base shadow-lg transition cursor-pointer">
+            🎯 これでファイナルアンサー！
+          </button>
+        </div>
+
+        <!-- 他のプレイヤー待機メッセージ（オンライン時） -->
+        <div id="waitingFakeGuessMsg" class="hidden py-3 text-xs sm:text-sm font-black text-amber-800 animate-pulse">
+          エセ美術家が必死にお題を推理しています...
+        </div>
+      </div>
+
+      <!-- 【パターンB】最終結果発表カード -->
+      <div id="finalResultCard" class="hidden pop-anim space-y-3.5">
+        <div id="resultBannerBox" class="gallery-card rounded-3xl p-5 sm:p-6 space-y-3 border-4">
+          <div id="finalEmoji" class="text-4xl sm:text-5xl">🏆</div>
+          <div class="space-y-1">
+            <span id="finalBadge" class="inline-block px-3 py-1 rounded-full text-xs font-black">RESULT</span>
+            <h2 id="finalHeadline" class="text-2xl sm:text-3xl font-black">
+              芸術家チームの勝利！
+            </h2>
+            <p id="finalDescription" class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              結果の詳細
+            </p>
+          </div>
+
+          <!-- 正解・エセ美術家・エセの回答の種明かし -->
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <div class="bg-slate-100 rounded-2xl p-3 border border-slate-200">
+              <span class="text-[10px] font-bold text-slate-500 block">🕵️ エセ美術家</span>
+              <span id="revealFakePlayerName" class="text-base sm:text-lg font-black text-rose-600 block truncate mt-0.5">-</span>
+            </div>
+            <div class="bg-slate-100 rounded-2xl p-3 border border-slate-200">
+              <span class="text-[10px] font-bold text-slate-500 block">🎨 正解のお題</span>
+              <span id="revealRealTopicName" class="text-base sm:text-lg font-black text-indigo-700 block truncate mt-0.5">-</span>
+            </div>
+          </div>
+
+          <div id="fakeGuessResultRow" class="hidden bg-amber-50 rounded-xl px-3 py-2 border border-amber-300 text-xs font-bold text-amber-950">
+            エセ美術家の予想：「<span id="revealFakeGuessWord" class="underline font-black"></span>」
+          </div>
+        </div>
+
+        <!-- 完成作品＆投票内訳 -->
+        <div class="gallery-card rounded-3xl p-4 space-y-3 text-left">
+          <div class="flex items-center gap-3">
+            <div class="w-24 h-24 rounded-xl border-2 border-slate-800 bg-white overflow-hidden shrink-0">
+              <canvas id="resultArtCanvas" class="w-full h-full block"></canvas>
+            </div>
+            <div class="flex-1 min-w-0 space-y-1">
+              <h4 class="text-xs font-black text-slate-900">📋 投票と役職の内訳</h4>
+              <div id="voteSummaryList" class="space-y-1 max-h-28 overflow-y-auto pr-1">
+                <!-- JSで生成 -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" onclick="app.returnToLobbyNextRound()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-rose-600 hover:brightness-110 active:scale-[0.98] text-white font-black text-base shadow-xl transition cursor-pointer">
+          🔄 もう一度遊ぶ（次のラウンドへ）
+        </button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ==================== トースト通知 ==================== -->
+  <div id="toastContainer" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== ルール説明モーダル ==================== -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) app.closeRulesModal()">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <h3 class="text-lg font-black text-slate-900">📖 エセ美術家の遊び方</h3>
+        <button type="button" onclick="app.closeRulesModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-slate-600 cursor-pointer">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs sm:text-sm leading-relaxed">
+        <div class="bg-indigo-50 p-3.5 rounded-2xl border border-indigo-200 space-y-1">
+          <p class="font-black text-indigo-950">🎯 ゲームの目的</p>
+          <p class="text-xs text-indigo-900">
+            全員に「カテゴリ」が発表されますが、<b>1人だけ「お題」を知らない「エセ美術家」</b>が紛れています。全員で協力して1枚の絵を描き、エセ美術家を突き止めましょう！
+          </p>
+        </div>
+
+        <div class="space-y-1">
+          <p class="font-black text-slate-900">🖌️ 描き方のルール（重要！）</p>
+          <ul class="list-disc list-inside space-y-1 text-xs text-slate-700">
+            <li>自分の手番に描けるのは<b>「1ストローク（指を離すまで1筆）」</b>だけ！</li>
+            <li>文字や数字、記号（矢印など）を書くのは禁止です。</li>
+            <li><b>芸術家のコツ：</b>分かりやすく描きすぎるとエセ美術家にお題がバレてしまいます！仲間には伝わりつつ、偽物には悟られない絶妙な線を描きましょう。</li>
+            <li><b>エセ美術家のコツ：</b>みんなの線からお題を推理し、それっぽい線を描き足して溶け込みましょう！</li>
+          </ul>
+        </div>
+
+        <div class="bg-amber-50 p-3.5 rounded-2xl border border-amber-300 text-xs space-y-1">
+          <p class="font-black text-amber-950">⚡ 最後の逆転ルール</p>
+          <p class="text-amber-900">
+            投票でエセ美術家が最多票になっても、<b>最後に「正解のお題」を言い当てることができればエセ美術家の大逆転勝利</b>となります！
+          </p>
+        </div>
+      </div>
+
+      <button type="button" onclick="app.closeRulesModal()" class="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-sm transition cursor-pointer">
+        わかった！
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 確認ダイアログモーダル ==================== -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+      <h4 class="text-lg font-black text-slate-900">確認</h4>
+      <p class="text-xs sm:text-sm text-slate-600">現在のゲームを終了してホーム画面に戻りますか？</p>
+      <div class="grid grid-cols-2 gap-2.5 pt-2">
+        <button type="button" id="confirmCancelBtn" class="py-2.5 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm transition cursor-pointer">
+          キャンセル
+        </button>
+        <button type="button" id="confirmOkBtn" class="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm transition cursor-pointer">
+          ホームへ戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== JavaScript ゲームロジック ==================== -->
+  <script>
+    /**
+     * 8ジャンル・計160語以上の日本語お題データベース
+     */
+    const ART_TOPICS = {
+      animal: {
+        label: '動物',
+        words: [
+          'ライオン', 'ゾウ', 'キリン', 'パンダ', 'ペンギン', 'コアラ', 'カンガルー', 'ウサギ',
+          '柴犬', 'ネコ', 'ブタ', 'ウシ', 'ウマ', 'ヒツジ', 'サル', 'ゴリラ',
+          'ワニ', 'カバ', 'サイ', 'フラミンゴ', 'フクロウ', 'ダチョウ', 'クジャク', 'カメ'
+        ]
+      },
+      food: {
+        label: '食べ物',
+        words: [
+          'ラーメン', 'お寿司', 'カレーライス', 'ハンバーガー', 'ピザ', 'たこ焼き', 'おにぎり', 'オムライス',
+          'ソフトクリーム', 'ショートケーキ', 'ドーナツ', 'プリン', 'スイカ', 'バナナ', 'パイナップル', 'いちご',
+          '目玉焼き', 'エビフライ', '餃子', 'ソフトプレッツェル', 'ポップコーン', 'かき氷', 'タピオカ', 'ホットドッグ'
+        ]
+      },
+      sports: {
+        label: 'スポーツ',
+        words: [
+          'サッカー', '野球', 'バスケットボール', 'テニス', '卓球', 'バレーボール', 'ゴルフ', 'ボウリング',
+          '水泳', 'スキー', 'スノーボード', 'フィギュアスケート', '相撲', '柔道', '剣道', 'ボクシング',
+          'サーフィン', 'アーチェリー', '陸上競技（リレー）', '綱引き', '玉入れ', 'バドミントン'
+        ]
+      },
+      vehicle: {
+        label: '乗り物',
+        words: [
+          '新幹線', '飛行機', 'ヘリコプター', 'ロケット', 'UFO', 'パトカー', '消防車', '救急車',
+          '自転車', 'バイク', 'バス', 'トラック', 'ショベルカー', 'ヨット', '海賊船', '潜水艦',
+          '気球', 'ケーブルカー', '観覧車', 'ジェットコースター', 'スケートボード', '一輪車'
+        ]
+      },
+      item: {
+        label: '日用品・家電',
+        words: [
+          'スマートフォン', 'ドライヤー', '掃除機', '洗濯機', '冷蔵庫', '電子レンジ', '扇風機', 'テレビ',
+          'カメラ', 'ヘッドホン', 'メガネ', '腕時計', '傘', 'ハサミ', '歯ブラシ', 'ドライヤー',
+          'フライパン', 'やかん', 'ギター', 'ピアノ', 'ドラムセット', 'ランドセル', 'トイレ', 'お風呂'
+        ]
+      },
+      place: {
+        label: '場所・建物',
+        words: [
+          '東京タワー', '富士山', 'ピラミッド', '自由の女神', 'お城', '神社（鳥居）', '遊園地', '水族館',
+          '動物園', 'キャンプ場', '海水浴場', '温泉', 'コンビニ', '学校', '病院', '駅',
+          '空港', '映画館', '図書館', '公園（すべり台）', '灯台', '宇宙ステーション'
+        ]
+      },
+      nature: {
+        label: '生き物・自然',
+        words: [
+          'カブトムシ', 'クワガタ', 'カマキリ', 'チョウチョ', 'テントウムシ', 'クモ', 'サメ', 'クジラ',
+          'イルカ', 'タコ', 'イカ', 'カニ', 'クラゲ', 'カエル', 'ヘビ', 'ひまわり',
+          'サボテン', 'ヤシの木', '桜', 'キノコ', '火山', '虹', '台風', '雪だるま'
+        ]
+      },
+      fantasy: {
+        label: 'ファンタジー・行事',
+        words: [
+          'サンタクロース', 'ハロウィン（かぼちゃ）', 'クリスマスツリー', 'こいのぼり', '鏡餅', '鬼', '河童（かっぱ）', '天狗',
+          '忍者', '侍（サムライ）', '海賊', '魔法使い', 'ドラゴン', 'ユニコーン', '人魚', '幽霊（おばけ）',
+          'ミイラ男', 'フランケンシュタイン', '宇宙人', 'ロボット', '天使', '流れ星'
+        ]
+      }
+    };
+
+    /**
+     * 8人分の視認性が高いアーティスト固有ペンカラー
+     */
+    const ARTIST_PALETTE = [
+      { name: 'レッド',   hex: '#e11d48' },
+      { name: 'ブルー',   hex: '#2563eb' },
+      { name: 'グリーン', hex: '#16a34a' },
+      { name: 'オレンジ', hex: '#ea580c' },
+      { name: 'パープル', hex: '#9333ea' },
+      { name: 'シアン',   hex: '#0891b2' },
+      { name: 'ピンク',   hex: '#db2777' },
+      { name: 'ブラウン', hex: '#78350f' }
+    ];
+
+    /**
+     * Web Audio API 効果音エンジン
+     */
+    class SoundFX {
+      constructor() {
+        this.muted = false;
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) this.ctx = new Ctx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playTone(freq, type = 'sine', dur = 0.1, vol = 0.18, delay = 0) {
+        if (this.muted) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime + delay;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(vol, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + dur + 0.02);
+        } catch (e) {}
+      }
+
+      click() { this.playTone(540, 'triangle', 0.07, 0.18); }
+      strokeDone() { this.playTone(620, 'sine', 0.09, 0.18); this.playTone(820, 'sine', 0.12, 0.18, 0.06); }
+      reveal() {
+        this.playTone(392, 'triangle', 0.12, 0.2, 0);
+        this.playTone(523.25, 'triangle', 0.16, 0.2, 0.08);
+      }
+      win() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          this.playTone(f, 'triangle', 0.32, 0.22, i * 0.1);
+        });
+      }
+      dramatic() {
+        this.playTone(220, 'sawtooth', 0.25, 0.2, 0);
+        this.playTone(207.65, 'sawtooth', 0.35, 0.2, 0.18);
+      }
+    }
+
+    /**
+     * エセ美術家 メインアプリケーション
+     */
+    class FakeArtistApp {
+      constructor() {
+        this.sound = new SoundFX();
+
+        this.mode = null; // 'online' | 'pass'
+        this.isHost = false;
+        this.myId = null;
+
+        // PeerJS 通信
+        this.peer = null;
+        this.roomId = '';
+        this.hostConn = null;
+        this.guestConns = new Map();
+
+        // ゲーム状態（ホストまたはパス＆プレイが正として保持）
+        this.state = {
+          phase: 'LOBBY', // LOBBY | TOPIC_CHECK | DRAW | VOTE | LAST_CHANCE | RESULT
+          players: [],    // { id, name, colorHex, colorName, isFake, ready, voteTargetId }
+          settings: {
+            category: 'all',
+            rounds: 2
+          },
+          categoryLabel: '',
+          topic: '',
+          strokes: [],    // [{ playerId, playerName, color, width, points: [{x, y}] }] (x,yは0..1正規化座標)
+          turnOrder: [],  // プレイヤーIDの配列（周回数ぶん）
+          turnIndex: 0,
+          caughtFakeId: null,
+          fakeGuess: '',
+          result: null
+        };
+
+        // キャンバス描画用ローカル状態
+        this.canvas = null;
+        this.ctx = null;
+        this.isDrawingNow = false;
+        this.brushWidth = 8;
+        this.draftStroke = null; // 確定前の1ストローク
+
+        // パス＆プレイ用インデックス
+        this.passTopicIndex = 0;
+        this.passVoteIndex = 0;
+        this.isPeekOpen = false;
+
+        this.init();
+      }
+
+      init() {
+        this.canvas = document.getElementById('artCanvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.bindCanvasEvents();
+
+        window.addEventListener('resize', () => {
+          if (!document.getElementById('drawPhaseScreen').classList.contains('hidden')) {
+            this.resizeAndRedrawCanvas();
+          }
+        });
+
+        this.showScreen('homeScreen');
+        this.checkInviteParam();
+      }
+
+      checkInviteParam() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const room = params.get('room');
+          if (room) {
+            const clean = room.trim().toUpperCase();
+            document.getElementById('joinRoomInput').value = clean;
+            this.toast(`招待ルーム「${clean}」を検出しました。名前を入力して参加してください！`, 'info');
+          }
+        } catch (e) {}
+      }
+
+      /* =================================================================
+         モードB：スマホ1台で回しプレイ（パス＆プレイ）
+      ================================================================= */
+      setupPassAndPlay() {
+        this.sound.click();
+        this.cleanupPeer();
+        this.mode = 'pass';
+        this.isHost = true;
+        this.myId = 'local-host';
+
+        this.state.phase = 'LOBBY';
+        this.state.players = Array.from({ length: 4 }, (_, i) => ({
+          id: `p${i + 1}`,
+          name: `プレイヤー ${i + 1}`,
+          colorHex: ARTIST_PALETTE[i].hex,
+          colorName: ARTIST_PALETTE[i].name,
+          isFake: false,
+          ready: false,
+          voteTargetId: null
+        }));
+
+        this.renderLobby();
+        this.showScreen('lobbyScreen');
+      }
+
+      changePassPlayerCount(delta) {
+        if (this.mode !== 'pass') return;
+        const next = this.state.players.length + delta;
+        if (next < 3 || next > 8) {
+          this.toast('参加人数は3〜8人で設定してください', 'error');
+          return;
+        }
+        this.sound.click();
+        if (delta > 0) {
+          const pal = ARTIST_PALETTE[next - 1];
+          this.state.players.push({
+            id: 'p' + Date.now() + Math.random().toString(36).slice(2, 5),
+            name: `プレイヤー ${next}`,
+            colorHex: pal.hex,
+            colorName: pal.name,
+            isFake: false,
+            ready: false,
+            voteTargetId: null
+          });
+        } else {
+          this.state.players.pop();
+        }
+        this.renderLobby();
+      }
+
+      updatePassPlayerName(idx, val) {
+        if (this.state.players[idx]) {
+          this.state.players[idx].name = val.trim() || `プレイヤー ${idx + 1}`;
+        }
+      }
+
+      /* =================================================================
+         モードA：PeerJS オンライン通信プレイ（3〜8人対応）
+      ================================================================= */
+      generateRoomId() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let id = '';
+        for (let i = 0; i < 5; i++) id += chars.charAt(Math.floor(Math.random() * chars.length));
+        return id;
+      }
+
+      getMyNickname() {
+        const v = (document.getElementById('myNicknameInput').value || '').trim();
+        return v || `画家${Math.floor(10 + Math.random() * 89)}`;
+      }
+
+      reassignArtistColors() {
+        this.state.players.forEach((p, idx) => {
+          const pal = ARTIST_PALETTE[idx % ARTIST_PALETTE.length];
+          p.colorHex = pal.hex;
+          p.colorName = pal.name;
+        });
+      }
+
+      createOnlineRoom() {
+        if (typeof Peer === 'undefined') {
+          this.toast('通信ライブラリを読み込めませんでした。オフライン時は「1台で回しプレイ」をご利用ください。', 'error');
+          return;
+        }
+        this.sound.click();
+        this.cleanupPeer();
+
+        this.mode = 'online';
+        this.isHost = true;
+        this.roomId = this.generateRoomId();
+        const myName = (document.getElementById('myNicknameInput').value || '').trim() || 'ホスト';
+
+        this.showScreen('lobbyScreen');
+        document.getElementById('lobbyConnStatus').textContent = 'ルーム作成中...';
+        document.getElementById('lobbyRoomIdText').textContent = this.roomId;
+
+        const peerId = `fakeart-gh-${this.roomId}`;
+        try {
+          this.peer = new Peer(peerId);
+        } catch (e) {
+          this.toast('ルーム作成に失敗しました', 'error');
+          this.showScreen('homeScreen');
+          return;
+        }
+
+        this.peer.on('open', (id) => {
+          this.myId = id;
+          this.state.phase = 'LOBBY';
+          this.state.players = [{
+            id: this.myId,
+            name: myName,
+            colorHex: ARTIST_PALETTE[0].hex,
+            colorName: ARTIST_PALETTE[0].name,
+            isFake: false,
+            ready: false,
+            voteTargetId: null
+          }];
+          document.getElementById('lobbyConnStatus').textContent = '参加者募集中（URL共有で招待）';
+          this.renderLobby();
+        });
+
+        this.peer.on('connection', (conn) => {
+          conn.on('open', () => {
+            if (this.state.players.length >= 8) {
+              conn.send({ type: 'ERROR', message: '満員（最大8人）のため参加できませんでした' });
+              setTimeout(() => conn.close(), 300);
+              return;
+            }
+            if (this.state.phase !== 'LOBBY') {
+              conn.send({ type: 'ERROR', message: '現在ゲーム進行中のため参加できません' });
+              setTimeout(() => conn.close(), 300);
+              return;
+            }
+            this.guestConns.set(conn.peer, conn);
+          });
+
+          conn.on('data', (msg) => {
+            this.handleHostMessage(conn.peer, msg);
+          });
+
+          conn.on('close', () => {
+            this.guestConns.delete(conn.peer);
+            const left = this.state.players.find(p => p.id === conn.peer);
+            if (left) {
+              this.state.players = this.state.players.filter(p => p.id !== conn.peer);
+              this.reassignArtistColors();
+              this.toast(`${left.name} が退出しました`, 'info');
+              this.broadcastState();
+              this.renderLobby();
+            }
+          });
+        });
+
+        this.peer.on('error', (err) => {
+          console.error(err);
+          if (err && err.type === 'unavailable-id') {
+            this.createOnlineRoom();
+          } else {
+            this.toast('通信エラーが発生しました', 'error');
+            this.leaveLobby();
+          }
+        });
+      }
+
+      joinOnlineRoom() {
+        if (typeof Peer === 'undefined') {
+          this.toast('通信ライブラリを読み込めませんでした', 'error');
+          return;
+        }
+        const raw = (document.getElementById('joinRoomInput').value || '').trim().toUpperCase();
+        if (!raw) {
+          this.toast('ルームIDを入力してください', 'error');
+          return;
+        }
+
+        this.sound.click();
+        this.cleanupPeer();
+
+        this.mode = 'online';
+        this.isHost = false;
+        this.roomId = raw;
+        const myName = this.getMyNickname();
+
+        this.showScreen('lobbyScreen');
+        document.getElementById('lobbyConnStatus').textContent = `ルーム「${this.roomId}」へ接続中...`;
+        document.getElementById('lobbyRoomIdText').textContent = this.roomId;
+
+        try {
+          this.peer = new Peer();
+        } catch (e) {
+          this.toast('通信の初期化に失敗しました', 'error');
+          this.showScreen('homeScreen');
+          return;
+        }
+
+        this.peer.on('open', (id) => {
+          this.myId = id;
+          this.hostConn = this.peer.connect(`fakeart-gh-${this.roomId}`, { reliable: true });
+
+          this.hostConn.on('open', () => {
+            document.getElementById('lobbyConnStatus').textContent = '接続完了！';
+            this.hostConn.send({ type: 'JOIN', name: myName });
+          });
+
+          this.hostConn.on('data', (msg) => {
+            this.handleGuestMessage(msg);
+          });
+
+          this.hostConn.on('close', () => {
+            this.toast('ホストとの接続が切断されました', 'error');
+            this.leaveLobby();
+          });
+        });
+
+        this.peer.on('error', (err) => {
+          console.error(err);
+          this.toast('ルームが見つからないか接続できませんでした', 'error');
+          this.leaveLobby();
+        });
+      }
+
+      /* ---------------- ホスト側受信ハンドラ ---------------- */
+      handleHostMessage(senderId, msg) {
+        if (!msg || !msg.type) return;
+
+        switch (msg.type) {
+          case 'JOIN': {
+            if (!this.state.players.find(p => p.id === senderId)) {
+              const idx = this.state.players.length;
+              const pal = ARTIST_PALETTE[idx % ARTIST_PALETTE.length];
+              this.state.players.push({
+                id: senderId,
+                name: (msg.name || 'プレイヤー').slice(0, 10),
+                colorHex: pal.hex,
+                colorName: pal.name,
+                isFake: false,
+                ready: false,
+                voteTargetId: null
+              });
+              this.sound.click();
+              this.toast(`${msg.name} が参加しました！`, 'success');
+            }
+            this.broadcastState();
+            this.renderLobby();
+            break;
+          }
+          case 'TOPIC_READY': {
+            const p = this.state.players.find(pl => pl.id === senderId);
+            if (p) p.ready = true;
+            this.broadcastState();
+            this.checkAllTopicReady();
+            break;
+          }
+          case 'COMMIT_STROKE': {
+            const currentDrawerId = this.state.turnOrder[this.state.turnIndex];
+            if (this.state.phase === 'DRAW' && currentDrawerId === senderId && msg.stroke) {
+              this.applyCommittedStroke(msg.stroke);
+            }
+            break;
+          }
+          case 'CAST_VOTE': {
+            const voter = this.state.players.find(pl => pl.id === senderId);
+            if (voter && this.state.phase === 'VOTE') {
+              voter.voteTargetId = msg.targetId;
+              this.broadcastState();
+              this.checkAllVotesComplete();
+            }
+            break;
+          }
+          case 'FAKE_GUESS': {
+            const p = this.state.players.find(pl => pl.id === senderId);
+            if (p && p.isFake && this.state.phase === 'LAST_CHANCE') {
+              this.evaluateFakeArtistGuess(msg.guess);
+            }
+            break;
+          }
+        }
+      }
+
+      /* ---------------- ゲスト側受信ハンドラ ---------------- */
+      handleGuestMessage(msg) {
+        if (!msg || !msg.type) return;
+        if (msg.type === 'ERROR') {
+          this.toast(msg.message, 'error');
+          this.leaveLobby();
+          return;
+        }
+        if (msg.type === 'SYNC_STATE') {
+          const prevPhase = this.state.phase;
+          const prevStrokeCount = this.state.strokes.length;
+          this.state = msg.state;
+
+          if (prevPhase !== this.state.phase) {
+            this.onPhaseChanged(this.state.phase);
+          } else {
+            if (this.state.phase === 'DRAW' && this.state.strokes.length > prevStrokeCount) {
+              this.sound.strokeDone();
+            }
+            this.renderCurrentPhase();
+          }
+        }
+      }
+
+      broadcastState() {
+        if (this.mode !== 'online' || !this.isHost) return;
+        this.guestConns.forEach((conn, guestId) => {
+          if (!conn.open) return;
+          conn.send({
+            type: 'SYNC_STATE',
+            state: this.buildSanitizedStateFor(guestId)
+          });
+        });
+      }
+
+      buildSanitizedStateFor(viewerId) {
+        const viewer = this.state.players.find(p => p.id === viewerId);
+        const revealAll = (this.state.phase === 'RESULT');
+        const showTopicToViewer = revealAll || (viewer && !viewer.isFake);
+
+        return {
+          ...this.state,
+          topic: showTopicToViewer ? this.state.topic : '？？？',
+          players: this.state.players.map(p => ({
+            id: p.id,
+            name: p.name,
+            colorHex: p.colorHex,
+            colorName: p.colorName,
+            isFake: (revealAll || p.id === viewerId) ? p.isFake : false,
+            ready: p.ready,
+            voteTargetId: revealAll ? p.voteTargetId : (p.voteTargetId ? 'VOTED' : null)
+          }))
+        };
+      }
+
+      /* =================================================================
+         ロビー画面レンダリング ＆ ゲーム開始
+      ================================================================= */
+      onSettingChanged() {
+        this.state.settings.category = document.getElementById('categorySelect').value;
+        this.state.settings.rounds = parseInt(document.getElementById('roundsSelect').value, 10);
+        if (this.mode === 'online' && this.isHost) {
+          this.broadcastState();
+        }
+      }
+
+      renderLobby() {
+        const isOnline = this.mode === 'online';
+        document.getElementById('onlineInviteCard').classList.toggle('hidden', !isOnline);
+        document.getElementById('hostInviteControls').classList.toggle('hidden', !this.isHost);
+        document.getElementById('passPlayerCountControls').classList.toggle('hidden', isOnline);
+        document.getElementById('gameSettingsPanel').classList.toggle('hidden', isOnline && !this.isHost);
+        document.getElementById('guestWaitingBanner').classList.toggle('hidden', !(isOnline && !this.isHost));
+        document.getElementById('startGameBtn').classList.toggle('hidden', isOnline && !this.isHost);
+
+        const count = this.state.players.length;
+        document.getElementById('playerCountBadge').textContent = `${count}人`;
+        document.getElementById('passCountLabel').textContent = `${count}人`;
+
+        const container = document.getElementById('playerListContainer');
+        container.innerHTML = '';
+
+        this.state.players.forEach((p, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200';
+
+          if (this.mode === 'pass') {
+            row.innerHTML = `
+              <span class="w-5 h-5 rounded-full border-2 border-white shadow shrink-0" style="background:${p.colorHex}"></span>
+              <input type="text" value="${this.escapeHtml(p.name)}" maxlength="10"
+                onchange="app.updatePassPlayerName(${idx}, this.value)"
+                class="flex-1 min-w-0 bg-transparent text-xs sm:text-sm font-black text-slate-900 focus:outline-none border-b border-transparent focus:border-indigo-500" />
+              <span class="text-[10px] font-bold text-slate-400 shrink-0">${p.colorName}</span>
+            `;
+          } else {
+            const isMe = p.id === this.myId;
+            row.innerHTML = `
+              <span class="w-5 h-5 rounded-full border-2 border-white shadow shrink-0" style="background:${p.colorHex}"></span>
+              <span class="flex-1 text-xs sm:text-sm font-black text-slate-900 truncate">${this.escapeHtml(p.name)}</span>
+              ${isMe ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-black">あなた</span>' : `<span class="text-[10px] text-slate-400 font-bold">${p.colorName}</span>`}
+            `;
+          }
+          container.appendChild(row);
+        });
+      }
+
+      pickTopicAndCategory() {
+        const customTopic = (document.getElementById('customTopicInput').value || '').trim();
+        const customCat = (document.getElementById('customCategoryInput').value || '').trim();
+        if (customTopic) {
+          return {
+            categoryLabel: customCat || 'カスタムお題',
+            topic: customTopic
+          };
+        }
+
+        const catKey = this.state.settings.category;
+        const keys = Object.keys(ART_TOPICS);
+        const chosenKey = (catKey === 'all')
+          ? keys[Math.floor(Math.random() * keys.length)]
+          : (ART_TOPICS[catKey] ? catKey : 'animal');
+
+        const bucket = ART_TOPICS[chosenKey];
+        const word = bucket.words[Math.floor(Math.random() * bucket.words.length)];
+        return {
+          categoryLabel: bucket.label,
+          topic: word
+        };
+      }
+
+      startGame() {
+        const count = this.state.players.length;
+        if (count < 3) {
+          this.toast('エセ美術家は3人以上から遊べます！', 'error');
+          return;
+        }
+
+        this.sound.reveal();
+        this.onSettingChanged();
+
+        // エセ美術家をランダムに1人選出
+        const fakeIndex = Math.floor(Math.random() * count);
+        this.state.players.forEach((p, idx) => {
+          p.isFake = (idx === fakeIndex);
+          p.ready = false;
+          p.voteTargetId = null;
+        });
+
+        // 描く順番（ラウンドごとに開始プレイヤーを少しずつずらすかシャッフル）
+        const shuffledIds = this.state.players.map(p => p.id);
+        for (let i = shuffledIds.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffledIds[i], shuffledIds[j]] = [shuffledIds[j], shuffledIds[i]];
+        }
+
+        const rounds = this.state.settings.rounds;
+        const turnOrder = [];
+        for (let r = 0; r < rounds; r++) {
+          turnOrder.push(...shuffledIds);
+        }
+
+        const picked = this.pickTopicAndCategory();
+        this.state.categoryLabel = picked.categoryLabel;
+        this.state.topic = picked.topic;
+        this.state.strokes = [];
+        this.state.turnOrder = turnOrder;
+        this.state.turnIndex = 0;
+        this.state.caughtFakeId = null;
+        this.state.fakeGuess = '';
+        this.state.result = null;
+        this.state.phase = 'TOPIC_CHECK';
+
+        this.passTopicIndex = 0;
+        this.passVoteIndex = 0;
+
+        this.broadcastState();
+        this.onPhaseChanged('TOPIC_CHECK');
+      }
+
+      /* =================================================================
+         フェーズ遷移制御
+      ================================================================= */
+      onPhaseChanged(phase) {
+        this.isPeekOpen = false;
+        this.draftStroke = null;
+        this.isDrawingNow = false;
+
+        // 描画・投票・確認中はスマホの縦スクロールをロック
+        const shouldLock = ['TOPIC_CHECK', 'DRAW', 'VOTE'].includes(phase);
+        document.body.classList.toggle('lock-viewport', shouldLock);
+
+        if (phase === 'LOBBY') {
+          this.renderLobby();
+          this.showScreen('lobbyScreen');
+        } else if (phase === 'TOPIC_CHECK') {
+          this.setupTopicCheckScreen();
+          this.showScreen('topicCheckScreen');
+        } else if (phase === 'DRAW') {
+          this.setupDrawScreen();
+          this.showScreen('drawPhaseScreen');
+          requestAnimationFrame(() => this.resizeAndRedrawCanvas());
+        } else if (phase === 'VOTE') {
+          this.setupVoteScreen();
+          this.showScreen('votePhaseScreen');
+          requestAnimationFrame(() => this.renderStaticCanvasSnapshot('votePreviewCanvas'));
+        } else if (phase === 'LAST_CHANCE') {
+          this.setupLastChanceScreen();
+          this.showScreen('resultPhaseScreen');
+        } else if (phase === 'RESULT') {
+          this.setupFinalResultScreen();
+          this.showScreen('resultPhaseScreen');
+          requestAnimationFrame(() => this.renderStaticCanvasSnapshot('resultArtCanvas'));
+        }
+      }
+
+      renderCurrentPhase() {
+        switch (this.state.phase) {
+          case 'LOBBY': this.renderLobby(); break;
+          case 'TOPIC_CHECK': this.updateOnlineReadyChips(); break;
+          case 'DRAW': this.updateDrawPhaseUI(); this.redrawCanvas(); break;
+          case 'VOTE': this.updateOnlineVoteChips(); break;
+        }
+      }
+
+      /* =================================================================
+         PHASE 1: お題確認フェーズ
+      ================================================================= */
+      getTargetTopicCheckPlayer() {
+        if (this.mode === 'pass') return this.state.players[this.passTopicIndex];
+        return this.state.players.find(p => p.id === this.myId);
+      }
+
+      setupTopicCheckScreen() {
+        const target = this.getTargetTopicCheckPlayer();
+        if (!target) return;
+
+        document.getElementById('topicCoverCard').classList.remove('hidden');
+        document.getElementById('topicRevealedCard').classList.add('hidden');
+        document.getElementById('coverColorDot').style.background = target.colorHex;
+        document.getElementById('coverPlayerName').textContent = target.name;
+
+        if (this.mode === 'pass') {
+          document.getElementById('checkPhaseTitle').textContent = `${this.passTopicIndex + 1}人目のお題確認`;
+          document.getElementById('onlineReadyBox').classList.add('hidden');
+        } else {
+          document.getElementById('checkPhaseTitle').textContent = 'あなたのお題を確認してください';
+          document.getElementById('onlineReadyBox').classList.remove('hidden');
+          this.updateOnlineReadyChips();
+        }
+      }
+
+      revealTopicCard() {
+        const target = this.getTargetTopicCheckPlayer();
+        if (!target) return;
+
+        this.sound.reveal();
+        document.getElementById('topicCoverCard').classList.add('hidden');
+        const card = document.getElementById('topicRevealedCard');
+        card.classList.remove('hidden');
+
+        document.getElementById('revealedCategoryText').textContent = this.state.categoryLabel;
+        const roleBox = document.getElementById('revealedRoleBox');
+        const roleLabel = document.getElementById('revealedRoleLabel');
+        const topicText = document.getElementById('revealedTopicText');
+        const missionText = document.getElementById('revealedMissionText');
+
+        if (target.isFake) {
+          card.style.borderColor = '#e11d48';
+          roleBox.className = 'rounded-2xl p-5 space-y-1.5 bg-rose-600 text-white shadow-inner';
+          roleLabel.textContent = 'FAKE ARTIST（エセ美術家）';
+          topicText.textContent = 'あなたはエセ美術家です（お題は秘密）';
+          topicText.className = 'text-lg sm:text-xl font-black tracking-tight';
+          missionText.innerHTML = 'あなたは<b>お題を知らない偽物</b>です！上の「カテゴリ」とみんなの描き方からお題を推理し、知ってるフリをして1筆ずつ描き足してください！';
+        } else {
+          card.style.borderColor = '#4f46e5';
+          roleBox.className = 'rounded-2xl p-5 space-y-1.5 bg-indigo-600 text-white shadow-inner';
+          roleLabel.textContent = 'REAL ARTIST（本物の芸術家）';
+          topicText.textContent = this.state.topic;
+          topicText.className = 'text-2xl sm:text-3xl font-black tracking-wide';
+          missionText.innerHTML = 'あなたは<b>本物の芸術家</b>です！仲間にお題が伝わるように、かつ<b>エセ美術家には答えを悟られない絶妙な1筆</b>を描いてください！';
+        }
+
+        const btn = document.getElementById('confirmTopicBtn');
+        if (this.mode === 'pass') {
+          const isLast = this.passTopicIndex >= this.state.players.length - 1;
+          btn.textContent = isLast ? '🎨 全員確認完了！お絵かき開始' : '✅ 覚えた！（画面を隠して次の人へ）';
+        } else {
+          btn.textContent = '✅ 覚えた！（準備完了）';
+        }
+      }
+
+      confirmTopicChecked() {
+        this.sound.click();
+
+        if (this.mode === 'pass') {
+          this.state.players[this.passTopicIndex].ready = true;
+          this.passTopicIndex++;
+          if (this.passTopicIndex < this.state.players.length) {
+            this.setupTopicCheckScreen();
+          } else {
+            this.beginDrawPhase();
+          }
+          return;
+        }
+
+        // オンラインモード
+        const me = this.state.players.find(p => p.id === this.myId);
+        if (me) me.ready = true;
+
+        document.getElementById('topicRevealedCard').classList.add('hidden');
+        document.getElementById('topicCoverCard').classList.remove('hidden');
+        document.getElementById('topicCoverCard').innerHTML = `
+          <div class="text-4xl">⏳</div>
+          <p class="text-base font-black text-indigo-700">準備完了！他のプレイヤーを待っています...</p>
+          <p class="text-xs text-slate-500">全員が準備完了すると自動でお絵かきキャンバスが開きます</p>
+        `;
+
+        if (this.isHost) {
+          this.broadcastState();
+          this.checkAllTopicReady();
+        } else if (this.hostConn && this.hostConn.open) {
+          this.hostConn.send({ type: 'TOPIC_READY' });
+        }
+      }
+
+      updateOnlineReadyChips() {
+        const box = document.getElementById('onlineReadyChips');
+        if (!box) return;
+        box.innerHTML = this.state.players.map(p => `
+          <span class="px-2.5 py-1 rounded-full text-xs font-bold border ${
+            p.ready
+              ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+              : 'bg-slate-100 border-slate-200 text-slate-500'
+          }">
+            ${p.ready ? '✅' : '⏳'} ${this.escapeHtml(p.name)}
+          </span>
+        `).join('');
+      }
+
+      checkAllTopicReady() {
+        if (!this.isHost) return;
+        if (this.state.players.every(p => p.ready)) {
+          this.beginDrawPhase();
+        } else {
+          this.updateOnlineReadyChips();
+        }
+      }
+
+      /* =================================================================
+         PHASE 2: お絵かきフェーズ（HTML5 Canvas & 1ストローク同期）
+      ================================================================= */
+      beginDrawPhase() {
+        this.state.phase = 'DRAW';
+        this.state.turnIndex = 0;
+        this.state.strokes = [];
+        this.broadcastState();
+        this.onPhaseChanged('DRAW');
+      }
+
+      setupDrawScreen() {
+        this.setBrushWidth(8);
+        document.getElementById('drawTopicPeekBar').classList.add('hidden');
+        // 通信プレイ時のみ「お題確認」ボタンを表示（回しプレイ時はカンニング防止で非表示）
+        document.getElementById('peekMyTopicBtn').classList.toggle('hidden', this.mode === 'pass');
+        this.updateDrawPhaseUI();
+      }
+
+      toggleDrawTopicPeek() {
+        this.sound.click();
+        this.isPeekOpen = !this.isPeekOpen;
+        const bar = document.getElementById('drawTopicPeekBar');
+        bar.classList.toggle('hidden', !this.isPeekOpen);
+        if (this.isPeekOpen) {
+          const me = this.state.players.find(p => p.id === this.myId);
+          document.getElementById('peekBarCategory').textContent = this.state.categoryLabel;
+          document.getElementById('peekBarTopic').textContent = (me && me.isFake)
+            ? 'あなたはエセ美術家です（秘密）'
+            : this.state.topic;
+        }
+      }
+
+      isMyTurnToDraw() {
+        if (this.state.phase !== 'DRAW') return false;
+        if (this.mode === 'pass') return true;
+        const currentDrawerId = this.state.turnOrder[this.state.turnIndex];
+        return currentDrawerId === this.myId;
+      }
+
+      getCurrentDrawer() {
+        const id = this.state.turnOrder[this.state.turnIndex];
+        return this.state.players.find(p => p.id === id);
+      }
+
+      updateDrawPhaseUI() {
+        const drawer = this.getCurrentDrawer();
+        if (!drawer) return;
+
+        const totalPlayers = this.state.players.length;
+        const currentRound = Math.floor(this.state.turnIndex / totalPlayers) + 1;
+        const totalRounds = this.state.settings.rounds;
+        const canDraw = this.isMyTurnToDraw();
+
+        document.getElementById('roundProgressBadge').textContent = `${currentRound}/${totalRounds}周目`;
+        document.getElementById('activeTurnColorDot').style.background = drawer.colorHex;
+
+        if (this.mode === 'pass') {
+          document.getElementById('activeDrawerTitle').textContent = `${drawer.name} の番です`;
+          document.getElementById('activeDrawerSub').textContent = `カテゴリ【${this.state.categoryLabel}】/ 1筆だけ描いて決定を押してください`;
+        } else if (canDraw) {
+          document.getElementById('activeDrawerTitle').textContent = `あなたの番です！（${drawer.colorName}）`;
+          document.getElementById('activeDrawerSub').textContent = `カテゴリ【${this.state.categoryLabel}】/ 指を離すまで1ストロークだけ描けます`;
+        } else {
+          document.getElementById('activeDrawerTitle').textContent = `${drawer.name} が描いています...`;
+          document.getElementById('activeDrawerSub').textContent = `カテゴリ【${this.state.categoryLabel}】/ どんな線を描くか観察しよう！`;
+        }
+
+        const easel = document.getElementById('easelFrame');
+        easel.classList.toggle('canvas-my-turn', canDraw);
+        document.getElementById('spectatorBadge').classList.toggle('hidden', canDraw);
+        document.getElementById('drawControlsRow').classList.toggle('hidden', !canDraw);
+
+        const hasDraft = Boolean(this.draftStroke && this.draftStroke.points.length > 0);
+        document.getElementById('undoStrokeBtn').disabled = !hasDraft;
+        document.getElementById('commitStrokeBtn').disabled = !hasDraft;
+
+        // 誰がどの色かバッジ一覧更新
+        const chipsBox = document.getElementById('artistColorChips');
+        chipsBox.innerHTML = this.state.players.map(p => {
+          const isCurrent = (p.id === drawer.id);
+          return `
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border transition ${
+              isCurrent
+                ? 'bg-slate-900 text-white border-slate-900 shadow-sm scale-105'
+                : 'bg-slate-100 text-slate-700 border-slate-200'
+            }">
+              <span class="w-2.5 h-2.5 rounded-full border border-white/60" style="background:${p.colorHex}"></span>
+              <span>${this.escapeHtml(p.name)}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      setBrushWidth(w) {
+        this.brushWidth = w;
+        [4, 8, 14].forEach(size => {
+          const btn = document.getElementById(`brushBtn${size}`);
+          if (!btn) return;
+          btn.className = (size === w)
+            ? 'w-7 h-7 rounded-lg flex items-center justify-center bg-white shadow-sm ring-2 ring-indigo-500 cursor-pointer'
+            : 'w-7 h-7 rounded-lg flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer';
+        });
+      }
+
+      /* ---------------- Canvas 座標＆ポインター描画処理 ---------------- */
+      bindCanvasEvents() {
+        const c = this.canvas;
+
+        const getNormalizedPos = (clientX, clientY) => {
+          const rect = c.getBoundingClientRect();
+          const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+          const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+          return { x: Number(x.toFixed(4)), y: Number(y.toFixed(4)) };
+        };
+
+        const startDraw = (clientX, clientY) => {
+          if (!this.isMyTurnToDraw()) return;
+          if (this.draftStroke) {
+            this.toast('1手番に描けるのは1ストロークだけです。「描き直す」か「決定」を押してください', 'info');
+            return;
+          }
+          const drawer = this.getCurrentDrawer();
+          if (!drawer) return;
+
+          this.isDrawingNow = true;
+          const pt = getNormalizedPos(clientX, clientY);
+          this.draftStroke = {
+            playerId: drawer.id,
+            playerName: drawer.name,
+            color: drawer.colorHex,
+            width: this.brushWidth,
+            points: [pt]
+          };
+          this.redrawCanvas();
+        };
+
+        const moveDraw = (clientX, clientY) => {
+          if (!this.isDrawingNow || !this.draftStroke) return;
+          const pt = getNormalizedPos(clientX, clientY);
+          const pts = this.draftStroke.points;
+          const last = pts[pts.length - 1];
+          // 間引き処理（データ量削減＆滑らかさ維持）
+          if (Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.004) {
+            pts.push(pt);
+            this.redrawCanvas();
+          }
+        };
+
+        const endDraw = () => {
+          if (!this.isDrawingNow) return;
+          this.isDrawingNow = false;
+          // 点だけタップされた場合も小さな点として描画できるよう複製点を追加
+          if (this.draftStroke && this.draftStroke.points.length === 1) {
+            const p0 = this.draftStroke.points[0];
+            this.draftStroke.points.push({ x: Math.min(1, p0.x + 0.002), y: p0.y });
+          }
+          this.redrawCanvas();
+          this.updateDrawPhaseUI();
+        };
+
+        // Mouse events
+        c.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          startDraw(e.clientX, e.clientY);
+        });
+        window.addEventListener('mousemove', (e) => {
+          if (this.isDrawingNow) moveDraw(e.clientX, e.clientY);
+        });
+        window.addEventListener('mouseup', () => {
+          if (this.isDrawingNow) endDraw();
+        });
+
+        // Touch events
+        c.addEventListener('touchstart', (e) => {
+          if (e.touches.length > 0) {
+            e.preventDefault();
+            startDraw(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+
+        c.addEventListener('touchmove', (e) => {
+          if (this.isDrawingNow && e.touches.length > 0) {
+            e.preventDefault();
+            moveDraw(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        }, { passive: false });
+
+        c.addEventListener('touchend', (e) => {
+          if (this.isDrawingNow) {
+            e.preventDefault();
+            endDraw();
+          }
+        }, { passive: false });
+      }
+
+      resizeAndRedrawCanvas() {
+        const frame = document.getElementById('easelFrame');
+        if (!frame) return;
+        const size = Math.max(200, Math.floor(frame.clientWidth));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.canvas.width = size * dpr;
+        this.canvas.height = size * dpr;
+        this.redrawCanvas();
+      }
+
+      redrawCanvas() {
+        if (!this.ctx) return;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        this.ctx.clearRect(0, 0, w, h);
+
+        // 確定済みストローク群
+        for (const s of this.state.strokes) {
+          this.drawSingleStrokeOnContext(this.ctx, s, w, h);
+        }
+        // 現在描いている未確定ドラフトストローク
+        if (this.draftStroke) {
+          this.drawSingleStrokeOnContext(this.ctx, this.draftStroke, w, h);
+        }
+      }
+
+      drawSingleStrokeOnContext(ctx, stroke, w, h) {
+        const pts = stroke.points;
+        if (!pts || pts.length === 0) return;
+
+        ctx.save();
+        ctx.strokeStyle = stroke.color;
+        ctx.fillStyle = stroke.color;
+        ctx.lineWidth = (stroke.width / 400) * w;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x * w, pts[0].y * h);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x * w, pts[i].y * h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      renderStaticCanvasSnapshot(canvasId) {
+        const targetCanvas = document.getElementById(canvasId);
+        if (!targetCanvas) return;
+        const size = Math.max(120, Math.floor(targetCanvas.clientWidth || 240));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        targetCanvas.width = size * dpr;
+        targetCanvas.height = size * dpr;
+        const ctx = targetCanvas.getContext('2d');
+        ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
+
+        for (const s of this.state.strokes) {
+          this.drawSingleStrokeOnContext(ctx, s, targetCanvas.width, targetCanvas.height);
+        }
+      }
+
+      undoDraftStroke() {
+        if (!this.draftStroke) return;
+        this.sound.click();
+        this.draftStroke = null;
+        this.redrawCanvas();
+        this.updateDrawPhaseUI();
+      }
+
+      commitDraftStroke() {
+        if (!this.draftStroke) return;
+        const strokeToCommit = this.draftStroke;
+        this.draftStroke = null;
+
+        if (this.mode === 'online' && !this.isHost) {
+          this.sound.strokeDone();
+          if (this.hostConn && this.hostConn.open) {
+            this.hostConn.send({ type: 'COMMIT_STROKE', stroke: strokeToCommit });
+          }
+          // 仮反映してUIロック
+          this.state.strokes.push(strokeToCommit);
+          this.state.turnIndex++;
+          this.updateDrawPhaseUI();
+          this.redrawCanvas();
+          return;
+        }
+
+        this.applyCommittedStroke(strokeToCommit);
+      }
+
+      applyCommittedStroke(stroke) {
+        this.sound.strokeDone();
+        this.state.strokes.push(stroke);
+        this.state.turnIndex++;
+
+        if (this.state.turnIndex >= this.state.turnOrder.length) {
+          // 全員の描画完了 -> 投票フェーズへ
+          this.state.phase = 'VOTE';
+          this.passVoteIndex = 0;
+          this.broadcastState();
+          this.onPhaseChanged('VOTE');
+        } else {
+          this.broadcastState();
+          this.updateDrawPhaseUI();
+          this.redrawCanvas();
+        }
+      }
+
+      /* =================================================================
+         PHASE 3: 投票フェーズ
+      ================================================================= */
+      setupVoteScreen() {
+        document.getElementById('voteCategoryLabel').textContent = this.state.categoryLabel;
+
+        if (this.mode === 'pass') {
+          document.getElementById('onlineVoteStatusBar').classList.add('hidden');
+          this.showNextPassVoter();
+        } else {
+          document.getElementById('passVoteCover').classList.add('hidden');
+          document.getElementById('voteOptionsPanel').classList.remove('hidden');
+          document.getElementById('onlineVoteStatusBar').classList.remove('hidden');
+
+          const me = this.state.players.find(p => p.id === this.myId);
+          document.getElementById('voteScreenTitle').textContent = `${me ? me.name : 'あなた'} の投票`;
+          this.renderVoteButtonsFor(this.myId);
+          this.updateOnlineVoteChips();
+        }
+      }
+
+      showNextPassVoter() {
+        const voter = this.state.players[this.passVoteIndex];
+        document.getElementById('voteScreenTitle').textContent = `投票 (${this.passVoteIndex + 1} / ${this.state.players.length}人目)`;
+        document.getElementById('passVoterName').textContent = voter.name;
+        document.getElementById('passVoteCover').classList.remove('hidden');
+        document.getElementById('voteOptionsPanel').classList.add('hidden');
+      }
+
+      openPassVoteButtons() {
+        this.sound.click();
+        const voter = this.state.players[this.passVoteIndex];
+        document.getElementById('passVoteCover').classList.add('hidden');
+        document.getElementById('voteOptionsPanel').classList.remove('hidden');
+        this.renderVoteButtonsFor(voter.id);
+      }
+
+      renderVoteButtonsFor(voterId) {
+        const grid = document.getElementById('voteCandidatesGrid');
+        const candidates = this.state.players.filter(p => p.id !== voterId);
+
+        grid.innerHTML = candidates.map(c => `
+          <button type="button" onclick="app.castVote('${voterId}', '${c.id}')"
+            class="py-3 px-3.5 rounded-2xl bg-slate-50 hover:bg-rose-50 active:scale-95 border-2 border-slate-200 hover:border-rose-500 flex items-center justify-between transition cursor-pointer">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-4 h-4 rounded-full border border-black/20 shrink-0" style="background:${c.colorHex}"></span>
+              <span class="font-black text-sm text-slate-900 truncate">${this.escapeHtml(c.name)}</span>
+            </div>
+            <span class="text-xs font-black text-rose-600 shrink-0">告発 →</span>
+          </button>
+        `).join('');
+      }
+
+      castVote(voterId, targetId) {
+        this.sound.click();
+
+        if (this.mode === 'pass') {
+          const voter = this.state.players.find(p => p.id === voterId);
+          if (voter) voter.voteTargetId = targetId;
+          this.passVoteIndex++;
+
+          if (this.passVoteIndex < this.state.players.length) {
+            this.showNextPassVoter();
+          } else {
+            this.tallyVotes();
+          }
+          return;
+        }
+
+        // オンラインモード
+        const me = this.state.players.find(p => p.id === this.myId);
+        if (me) me.voteTargetId = targetId;
+
+        document.getElementById('voteOptionsPanel').innerHTML = `
+          <div class="py-4 text-center space-y-1">
+            <p class="text-sm font-black text-indigo-700">✅ 投票完了！</p>
+            <p class="text-xs text-slate-500">全員の投票が集まると開票されます...</p>
+          </div>
+        `;
+
+        if (this.isHost) {
+          this.broadcastState();
+          this.checkAllVotesComplete();
+        } else if (this.hostConn && this.hostConn.open) {
+          this.hostConn.send({ type: 'CAST_VOTE', targetId });
+        }
+      }
+
+      updateOnlineVoteChips() {
+        const bar = document.getElementById('onlineVoteStatusBar');
+        if (!bar) return;
+        bar.innerHTML = this.state.players.map(p => `
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+            p.voteTargetId
+              ? 'bg-rose-100 border-rose-300 text-rose-800'
+              : 'bg-slate-100 border-slate-200 text-slate-400'
+          }">
+            ${p.voteTargetId ? '🗳️ 済' : '⏳'} ${this.escapeHtml(p.name)}
+          </span>
+        `).join('');
+      }
+
+      checkAllVotesComplete() {
+        if (!this.isHost) return;
+        if (this.state.players.every(p => p.voteTargetId !== null)) {
+          this.tallyVotes();
+        } else {
+          this.updateOnlineVoteChips();
+        }
+      }
+
+      /* =================================================================
+         PHASE 4: 開票 ＆ 最後の悪あがき（逆転当てチャンス）
+      ================================================================= */
+      tallyVotes() {
+        const counts = new Map();
+        this.state.players.forEach(p => {
+          if (p.voteTargetId) {
+            counts.set(p.voteTargetId, (counts.get(p.voteTargetId) || 0) + 1);
+          }
+        });
+
+        let maxVotes = 0;
+        counts.forEach(v => { if (v > maxVotes) maxVotes = v; });
+
+        const topIds = [];
+        counts.forEach((v, id) => { if (v === maxVotes) topIds.push(id); });
+
+        const fakePlayer = this.state.players.find(p => p.isFake);
+        const caughtFake = (topIds.length === 1 && fakePlayer && topIds[0] === fakePlayer.id);
+
+        if (caughtFake) {
+          // エセ美術家が指名された -> 最後の逆転チャンスへ！
+          this.state.caughtFakeId = fakePlayer.id;
+          this.state.phase = 'LAST_CHANCE';
+          this.broadcastState();
+          this.onPhaseChanged('LAST_CHANCE');
+        } else {
+          // 指名を外した（または同票） -> 即座にエセ美術家の逃げ切り勝利
+          const accusedNames = topIds
+            .map(id => this.state.players.find(p => p.id === id)?.name)
+            .filter(Boolean)
+            .join('・');
+
+          this.state.result = {
+            winner: 'FAKE',
+            headline: 'エセ美術家の逃げ切り勝利！',
+            badge: 'FAKE ARTIST ESCAPED',
+            description: topIds.length > 1
+              ? `票が割れて同票（${accusedNames}）となり、エセ美術家「${fakePlayer?.name}」が正体を隠し通しました！`
+              : `最多票は「${accusedNames}」（無実の芸術家）でした！エセ美術家「${fakePlayer?.name}」の完全勝利です！`,
+            fakeGuessUsed: false
+          };
+          this.state.phase = 'RESULT';
+          this.broadcastState();
+          this.onPhaseChanged('RESULT');
+        }
+      }
+
+      setupLastChanceScreen() {
+        this.sound.dramatic();
+        document.getElementById('lastChanceCard').classList.remove('hidden');
+        document.getElementById('finalResultCard').classList.add('hidden');
+
+        const fakePlayer = this.state.players.find(p => p.isFake);
+        document.getElementById('caughtFakeName').textContent = fakePlayer ? fakePlayer.name : '-';
+        document.getElementById('lastChanceCategory').textContent = this.state.categoryLabel;
+        document.getElementById('fakeGuessInput').value = '';
+
+        const isFakeViewer = (this.mode === 'pass') || (fakePlayer && fakePlayer.id === this.myId);
+        document.getElementById('fakeGuessInputBox').classList.toggle('hidden', !isFakeViewer);
+        document.getElementById('waitingFakeGuessMsg').classList.toggle('hidden', isFakeViewer);
+      }
+
+      submitFakeArtistGuess() {
+        const rawGuess = (document.getElementById('fakeGuessInput').value || '').trim();
+        if (!rawGuess) {
+          this.toast('予想するお題を入力してください！', 'error');
+          return;
+        }
+
+        if (this.mode === 'online' && !this.isHost) {
+          if (this.hostConn && this.hostConn.open) {
+            this.hostConn.send({ type: 'FAKE_GUESS', guess: rawGuess });
+          }
+          document.getElementById('fakeGuessInputBox').classList.add('hidden');
+          document.getElementById('waitingFakeGuessMsg').textContent = '回答を送信しました！判定中...';
+          document.getElementById('waitingFakeGuessMsg').classList.remove('hidden');
+          return;
+        }
+
+        this.evaluateFakeArtistGuess(rawGuess);
+      }
+
+      normalizeAnswer(str) {
+        return String(str)
+          .trim()
+          .toLowerCase()
+          .replace(/（.*?）|\(.*?\)/g, '') // 括弧内の補足は除去して比較
+          .replace(/[\s　・ー\-]/g, '');
+      }
+
+      evaluateFakeArtistGuess(guessStr) {
+        this.state.fakeGuess = guessStr;
+        const fakePlayer = this.state.players.find(p => p.isFake);
+
+        const normGuess = this.normalizeAnswer(guessStr);
+        const normTopic = this.normalizeAnswer(this.state.topic);
+
+        const isMatch = (normGuess.length > 0 && (normGuess === normTopic || normTopic.includes(normGuess) && normGuess.length >= 2));
+
+        if (isMatch) {
+          this.state.result = {
+            winner: 'FAKE',
+            headline: 'エセ美術家の大逆転勝利！！',
+            badge: 'MIRACLE COMEBACK',
+            description: `正体はバレてしまいましたが、みんなの絵から正解のお題「${this.state.topic}」を見事に言い当てました！`,
+            fakeGuessUsed: true
+          };
+        } else {
+          this.state.result = {
+            winner: 'ARTISTS',
+            headline: '本物の芸術家チームの勝利！',
+            badge: 'ARTISTS WIN',
+            description: `エセ美術家「${fakePlayer?.name}」を突き止め、最後のお題推理も阻止しました！芸術家たちの見事な連携プレー！`,
+            fakeGuessUsed: true
+          };
+        }
+
+        this.state.phase = 'RESULT';
+        this.broadcastState();
+        this.onPhaseChanged('RESULT');
+      }
+
+      setupFinalResultScreen() {
+        document.getElementById('lastChanceCard').classList.add('hidden');
+        document.getElementById('finalResultCard').classList.remove('hidden');
+
+        const res = this.state.result;
+        if (!res) return;
+
+        const banner = document.getElementById('resultBannerBox');
+        const emoji = document.getElementById('finalEmoji');
+        const badge = document.getElementById('finalBadge');
+        const headline = document.getElementById('finalHeadline');
+
+        banner.classList.remove('border-indigo-500', 'border-rose-500');
+
+        if (res.winner === 'ARTISTS') {
+          this.sound.win();
+          banner.classList.add('border-indigo-500');
+          emoji.textContent = '🎨';
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-indigo-100 text-indigo-800';
+          headline.className = 'text-2xl sm:text-3xl font-black text-indigo-700';
+        } else {
+          this.sound.dramatic();
+          banner.classList.add('border-rose-500');
+          emoji.textContent = '🕵️';
+          badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-700';
+          headline.className = 'text-2xl sm:text-3xl font-black text-rose-600';
+        }
+
+        badge.textContent = res.badge;
+        headline.textContent = res.headline;
+        document.getElementById('finalDescription').textContent = res.description;
+
+        const fakePlayer = this.state.players.find(p => p.isFake);
+        document.getElementById('revealFakePlayerName').textContent = fakePlayer ? fakePlayer.name : '-';
+        document.getElementById('revealRealTopicName').textContent = this.state.topic;
+
+        const guessRow = document.getElementById('fakeGuessResultRow');
+        if (res.fakeGuessUsed && this.state.fakeGuess) {
+          guessRow.classList.remove('hidden');
+          document.getElementById('revealFakeGuessWord').textContent = this.state.fakeGuess;
+        } else {
+          guessRow.classList.add('hidden');
+        }
+
+        // 投票内訳リスト
+        const list = document.getElementById('voteSummaryList');
+        list.innerHTML = this.state.players.map(p => {
+          const target = this.state.players.find(t => t.id === p.voteTargetId);
+          return `
+            <div class="flex items-center justify-between text-[11px] py-1 border-b border-slate-100 last:border-0">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${p.colorHex}"></span>
+                <span class="font-bold text-slate-800 truncate">${this.escapeHtml(p.name)}</span>
+                ${p.isFake ? '<span class="px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 font-black text-[9px] shrink-0">エセ</span>' : ''}
+              </div>
+              <span class="text-slate-500 shrink-0">→ ${target ? this.escapeHtml(target.name) : '-'}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      returnToLobbyNextRound() {
+        this.sound.click();
+        if (this.mode === 'online' && !this.isHost) {
+          this.toast('ホストが次のラウンドを始めるのを待っています', 'info');
+          this.state.phase = 'LOBBY';
+          this.onPhaseChanged('LOBBY');
+          return;
+        }
+        this.state.phase = 'LOBBY';
+        this.broadcastState();
+        this.onPhaseChanged('LOBBY');
+      }
+
+      /* =================================================================
+         共通ユーティリティ・画面遷移
+      ================================================================= */
+      showScreen(id) {
+        const screens = [
+          'homeScreen', 'lobbyScreen', 'topicCheckScreen',
+          'drawPhaseScreen', 'votePhaseScreen', 'resultPhaseScreen'
+        ];
+        screens.forEach(s => {
+          const el = document.getElementById(s);
+          if (!el) return;
+          el.classList.toggle('hidden', s !== id);
+        });
+      }
+
+      copyRoomId() {
+        this.copyText(this.roomId, `ルームID「${this.roomId}」をコピーしました！`);
+      }
+
+      copyShareUrl() {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', this.roomId);
+        this.copyText(url.toString(), '招待URLをコピーしました！LINE等で送れます');
+      }
+
+      copyText(str, msg) {
+        const ta = document.createElement('textarea');
+        ta.value = str;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          this.toast(msg, 'success');
+        } catch (e) {
+          this.toast('コピーに失敗しました', 'error');
+        }
+        document.body.removeChild(ta);
+      }
+
+      leaveLobby() {
+        this.cleanupPeer();
+        this.mode = null;
+        document.body.classList.remove('lock-viewport');
+        this.showScreen('homeScreen');
+      }
+
+      confirmExitToHome() {
+        if (!document.getElementById('homeScreen').classList.contains('hidden')) return;
+        const modal = document.getElementById('confirmModal');
+        modal.classList.remove('hidden');
+        document.getElementById('confirmCancelBtn').onclick = () => modal.classList.add('hidden');
+        document.getElementById('confirmOkBtn').onclick = () => {
+          modal.classList.add('hidden');
+          this.leaveLobby();
+        };
+      }
+
+      cleanupPeer() {
+        if (this.hostConn) {
+          try { this.hostConn.close(); } catch (e) {}
+          this.hostConn = null;
+        }
+        this.guestConns.forEach(c => { try { c.close(); } catch (e) {} });
+        this.guestConns.clear();
+        if (this.peer) {
+          try { this.peer.destroy(); } catch (e) {}
+          this.peer = null;
+        }
+      }
+
+      toggleSound() {
+        this.sound.muted = !this.sound.muted;
+        document.getElementById('soundIcon').textContent = this.sound.muted ? '🔇' : '🔊';
+        if (!this.sound.muted) this.sound.click();
+      }
+
+      openRulesModal() {
+        document.getElementById('rulesModal').classList.remove('hidden');
+      }
+
+      closeRulesModal() {
+        document.getElementById('rulesModal').classList.add('hidden');
+      }
+
+      escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      toast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const styles = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-700 text-white border-emerald-400',
+          error: 'bg-rose-700 text-white border-rose-400'
+        };
+        el.className = `toast-anim px-4 py-3 rounded-2xl border shadow-xl text-xs sm:text-sm font-bold pointer-events-auto ${styles[type] || styles.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s';
+          setTimeout(() => el.remove(), 260);
+        }, 3200);
+      }
+    }
+
+    let app;
+    function bootFakeArtist() {
+      if (!app) {
+        app = new FakeArtistApp();
+        window.app = app;
+      }
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootFakeArtist);
+    } else {
+      bootFakeArtist();
+    }
+  </script>
+</body>
+</html>
